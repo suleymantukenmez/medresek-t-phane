@@ -1,0 +1,788 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Ashab-ı Suffe Medreseleri - Ankara Kütüphanesi</title>
+    
+    <!-- Fontlar ve İkonlar -->
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Amiri:ital,wght@0,400;0,700;1,400&family=Outfit:wght@300;400;600;800&display=swap" rel="stylesheet">
+    <!-- Excel/CSV Okuma Kütüphanesi -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        medreseGreen: '#0f2822',
+                        medreseDark: '#050f0c',
+                        medreseGold: '#d4af37',
+                        medreseGoldLight: '#f9e6a5',
+                        deleteRed: '#ef4444',
+                    },
+                    fontFamily: {
+                        'amiri': ['Amiri', 'serif'],
+                        'outfit': ['Outfit', 'sans-serif'],
+                    }
+                }
+            }
+        }
+    </script>
+
+    <style>
+        body {
+            background-color: #050f0c;
+            color: #e2e8f0;
+            font-family: 'Outfit', sans-serif;
+            overflow-x: hidden;
+        }
+
+        /* --- Yükleme Ekranı --- */
+        #loader {
+            position: fixed;
+            top: 0; left: 0; width: 100%; height: 100%;
+            background: #050f0c;
+            z-index: 9999;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            flex-direction: column;
+            transition: opacity 0.8s ease-out;
+        }
+        .loader-text {
+            font-family: 'Amiri', serif;
+            font-size: 3rem;
+            color: #d4af37;
+            animation: glow 2s infinite alternate;
+        }
+        
+        /* --- Canvas Arkaplan --- */
+        #canvas-bg {
+            position: fixed;
+            top: 0; left: 0;
+            width: 100%; height: 100%;
+            z-index: -1;
+            opacity: 0.6;
+        }
+
+        /* --- 3D Kart Efekti --- */
+        .book-card {
+            transform-style: preserve-3d;
+            transform: perspective(1000px);
+        }
+        .book-inner {
+            transition: transform 0.1s ease;
+            background: rgba(255, 255, 255, 0.03);
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(212, 175, 55, 0.1);
+            box-shadow: 0 4px 30px rgba(0, 0, 0, 0.1);
+        }
+        .book-inner:hover {
+            border-color: #d4af37;
+            box-shadow: 0 0 20px rgba(212, 175, 55, 0.2);
+        }
+
+        /* --- Admin Modal Efektleri --- */
+        .modal-bg {
+            background: rgba(0, 0, 0, 0.8);
+            backdrop-filter: blur(8px);
+        }
+        .modal-content {
+            background: linear-gradient(145deg, #0f2822, #050f0c);
+            border: 1px solid #d4af37;
+            box-shadow: 0 0 30px rgba(212, 175, 55, 0.2);
+            max-height: 90vh;
+            overflow-y: auto;
+        }
+
+        /* --- Silme Butonu Animasyonu --- */
+        .delete-btn {
+            opacity: 0;
+            transform: scale(0.8);
+            transition: all 0.3s ease;
+        }
+        .book-card:hover .delete-btn {
+            opacity: 1;
+            transform: scale(1);
+        }
+
+        /* --- Animasyonlar --- */
+        @keyframes glow {
+            from { text-shadow: 0 0 5px #d4af37, 0 0 10px #d4af37; }
+            to { text-shadow: 0 0 20px #f9e6a5, 0 0 30px #f9e6a5; }
+        }
+
+        @keyframes float {
+            0% { transform: translateY(0px); }
+            50% { transform: translateY(-10px); }
+            100% { transform: translateY(0px); }
+        }
+
+        .animate-float { animation: float 6s ease-in-out infinite; }
+
+        /* Custom Scrollbar */
+        ::-webkit-scrollbar { width: 8px; }
+        ::-webkit-scrollbar-track { background: #050f0c; }
+        ::-webkit-scrollbar-thumb { background: #1a3c34; border-radius: 4px; }
+        ::-webkit-scrollbar-thumb:hover { background: #d4af37; }
+        ::placeholder { color: rgba(255,255,255, 0.3); font-style: italic; }
+    </style>
+</head>
+<body>
+
+    <!-- Yükleme Ekranı -->
+    <div id="loader">
+        <div class="loader-text">بِسْمِ اللهِ</div>
+        <div class="mt-4 text-medreseGold text-sm tracking-widest opacity-70">KÜTÜPHANE YÜKLENİYOR...</div>
+    </div>
+
+    <!-- Arkaplan Animasyonu -->
+    <canvas id="canvas-bg"></canvas>
+
+    <!-- Navbar -->
+    <nav class="fixed w-full z-50 top-0 transition-all duration-300 p-4" id="navbar">
+        <div class="container mx-auto flex justify-between items-center bg-medreseGreen/80 backdrop-blur-md rounded-full px-6 py-3 border border-medreseGold/30 shadow-lg shadow-medreseGold/10">
+            <div class="flex items-center gap-3">
+                <div class="w-10 h-10 bg-medreseGold rounded-full flex items-center justify-center text-medreseDark font-bold text-xl">
+                    <i class="fas fa-book-open"></i>
+                </div>
+                <span class="font-amiri text-2xl text-medreseGold tracking-wide hidden md:inline">Ashab-ı Suffe</span>
+            </div>
+            <div class="flex gap-4 items-center text-sm font-semibold tracking-wider">
+                <a href="#" class="hover:text-medreseGold transition-colors hidden md:block">ANA SAYFA</a>
+                <a href="#library" class="text-medreseGold hidden md:block">KÜTÜPHANE</a>
+                <!-- Admin Giriş Butonu -->
+                <button onclick="toggleAdminModal()" class="w-8 h-8 rounded-full border border-medreseGold/50 flex items-center justify-center text-medreseGold hover:bg-medreseGold hover:text-black transition-all" title="Yönetici Girişi">
+                    <i class="fas fa-key"></i>
+                </button>
+                <!-- Çıkış Butonu (Gizli) -->
+                <button id="logoutBtn" onclick="adminLogout()" class="hidden w-8 h-8 rounded-full border border-red-500 flex items-center justify-center text-red-500 hover:bg-red-500 hover:text-white transition-all" title="Çıkış Yap">
+                    <i class="fas fa-sign-out-alt"></i>
+                </button>
+            </div>
+        </div>
+    </nav>
+
+    <!-- ADMIN MODAL (Giriş ve Ekleme) -->
+    <div id="adminModal" class="fixed inset-0 z-[100] hidden modal-bg flex justify-center items-center px-4">
+        <div class="modal-content p-8 rounded-2xl w-full max-w-md relative">
+            <!-- Kapat Butonu -->
+            <button onclick="toggleAdminModal()" class="absolute top-4 right-4 text-gray-400 hover:text-white">
+                <i class="fas fa-times text-xl"></i>
+            </button>
+
+            <!-- GİRİŞ FORMU -->
+            <div id="loginForm" class="text-center">
+                <h2 class="text-2xl font-amiri text-medreseGold mb-6">Yönetici Girişi</h2>
+                <div class="space-y-4">
+                    <input type="text" id="username" placeholder="Kullanıcı Adı" class="w-full bg-medreseDark/50 border border-medreseGold/30 rounded-lg p-3 text-white focus:border-medreseGold focus:outline-none">
+                    <input type="password" id="password" placeholder="Şifre" class="w-full bg-medreseDark/50 border border-medreseGold/30 rounded-lg p-3 text-white focus:border-medreseGold focus:outline-none">
+                    <button onclick="checkLogin()" class="w-full bg-medreseGold text-medreseDark font-bold py-3 rounded-lg hover:bg-medreseGoldLight transition-all">
+                        GİRİŞ YAP
+                    </button>
+                    <p id="loginError" class="text-red-500 text-sm hidden">Hatalı kullanıcı adı veya şifre!</p>
+                    <p class="text-xs text-gray-500 mt-2">K.Adı: admin | Şifre: 1453</p>
+                </div>
+            </div>
+
+            <!-- YÖNETİCİ PANELİ (Başarılı girişten sonra görünür) -->
+            <div id="adminPanel" class="hidden">
+                
+                <!-- Toplu Dosya Yükleme -->
+                <div class="mb-8 pb-8 border-b border-medreseGold/30">
+                    <h2 class="text-xl font-amiri text-medreseGold mb-2"><i class="fas fa-file-upload mr-2"></i>Toplu Liste Yükle (Excel/CSV)</h2>
+                    <p class="text-xs text-gray-400 mb-4">Elinizdeki Excel dosyasını buradan seçin, 263 kitabın hepsini tek seferde yükleyin.</p>
+                    
+                    <div class="flex gap-2">
+                        <input type="file" id="fileUpload" accept=".csv, .xlsx, .xls" class="block w-full text-sm text-gray-400
+                            file:mr-4 file:py-2 file:px-4
+                            file:rounded-full file:border-0
+                            file:text-sm file:font-semibold
+                            file:bg-medreseGold/20 file:text-medreseGold
+                            hover:file:bg-medreseGold/30
+                        "/>
+                        <button onclick="handleFileUpload()" class="bg-green-600 text-white px-4 py-2 rounded-lg text-sm hover:bg-green-700 transition-all">
+                            YÜKLE
+                        </button>
+                    </div>
+                    <p id="uploadStatus" class="text-xs mt-2 text-medreseGold animate-pulse hidden">Dosya işleniyor, lütfen bekleyin...</p>
+                    
+                    <div class="mt-4 flex justify-between items-center">
+                        <button onclick="clearAllBooks()" class="text-red-400 text-xs hover:text-red-300 underline">
+                            <i class="fas fa-trash"></i> Tüm Listeyi Temizle
+                        </button>
+                        <span id="totalBooksAdmin" class="text-xs text-gray-500"></span>
+                    </div>
+                </div>
+
+                <!-- Tekli Kitap Ekleme -->
+                <div id="addBookForm" class="text-center">
+                    <h2 class="text-2xl font-amiri text-medreseGold mb-2">Yeni Kitap Ekle (Tekli)</h2>
+                    <p class="text-green-400 text-sm mb-6 hidden" id="successMsg"><i class="fas fa-check-circle"></i> Kitap başarıyla eklendi!</p>
+                    
+                    <div class="space-y-3 text-left">
+                        <div>
+                            <label class="text-xs text-medreseGold ml-1">Kitap İsmi</label>
+                            <input type="text" id="newTitle" class="w-full bg-medreseDark/50 border border-medreseGold/30 rounded-lg p-2 text-white focus:border-medreseGold focus:outline-none">
+                        </div>
+                        
+                        <div>
+                            <label class="text-xs text-medreseGold ml-1">Kategori</label>
+                            <select id="newCategory" class="w-full bg-medreseDark/50 border border-medreseGold/30 rounded-lg p-2 text-white focus:border-medreseGold focus:outline-none">
+                                <option value="Fıkhı Şafii">Şafii Fıkhı</option>
+                                <option value="Tasavvuf">Tasavvuf</option>
+                                <option value="Usul">Usul</option>
+                                <option value="Hadis">Hadis</option>
+                                <option value="Diğer">Diğer</option>
+                            </select>
+                        </div>
+
+                        <div class="flex gap-3">
+                            <div class="w-1/2">
+                                <label class="text-xs text-medreseGold ml-1">Cilt Sayısı</label>
+                                <input type="text" id="newVolumes" placeholder="Örn: 2 Cilt" class="w-full bg-medreseDark/50 border border-medreseGold/30 rounded-lg p-2 text-white focus:border-medreseGold focus:outline-none">
+                            </div>
+                            <div class="w-1/2">
+                                <label class="text-xs text-medreseGold ml-1">Yayın Evi</label>
+                                <input type="text" id="newPublisher" placeholder="Örn: DKI" class="w-full bg-medreseDark/50 border border-medreseGold/30 rounded-lg p-2 text-white focus:border-medreseGold focus:outline-none">
+                            </div>
+                        </div>
+
+                        <div>
+                            <label class="text-xs text-medreseGold ml-1">Raf/Dolap Konumu</label>
+                            <input type="text" id="newLocation" placeholder="Örn: A1 Dolabı, 3. Raf" class="w-full bg-medreseDark/50 border border-medreseGold/30 rounded-lg p-2 text-white focus:border-medreseGold focus:outline-none">
+                        </div>
+
+                        <button onclick="addNewBook()" class="w-full mt-4 bg-medreseGold text-medreseDark font-bold py-3 rounded-lg hover:bg-medreseGoldLight transition-all">
+                            <i class="fas fa-plus"></i> LİSTEYE EKLE
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Hero Section -->
+    <header class="h-screen flex flex-col justify-center items-center text-center px-4 relative overflow-hidden">
+        <div class="absolute top-1/4 left-1/4 w-64 h-64 bg-medreseGold/20 rounded-full blur-[100px] animate-pulse"></div>
+        
+        <h1 class="font-amiri text-5xl md:text-7xl text-transparent bg-clip-text bg-gradient-to-r from-medreseGoldLight to-medreseGold mb-4 drop-shadow-lg animate-float">
+            Ashab-ı Suffe Medreseleri
+        </h1>
+        <h2 class="text-2xl md:text-3xl text-gray-300 font-light tracking-[0.2em] mb-8 border-b border-medreseGold/50 pb-2">
+            ANKARA KÜTÜPHANESİ
+        </h2>
+        
+        <p class="text-gray-400 max-w-2xl mb-10 text-lg italic">
+            "İlim, müminin yitik malıdır. Nerede bulursa onu alır."
+        </p>
+
+        <button onclick="document.getElementById('library').scrollIntoView({behavior: 'smooth'})" 
+            class="group relative px-8 py-4 bg-transparent border border-medreseGold text-medreseGold rounded-full font-bold overflow-hidden transition-all hover:scale-105 hover:shadow-[0_0_30px_rgba(212,175,55,0.4)]">
+            <div class="absolute inset-0 w-0 bg-medreseGold transition-all duration-[250ms] ease-out group-hover:w-full opacity-10"></div>
+            <span class="relative flex items-center gap-2">
+                KİTAPLARA GÖZ AT <i class="fas fa-arrow-down animate-bounce"></i>
+            </span>
+        </button>
+    </header>
+
+    <!-- Arama ve Filtreleme Bölümü -->
+    <section id="library" class="py-20 px-4 min-h-screen relative">
+        <div class="container mx-auto">
+            
+            <!-- Arama Çubuğu -->
+            <div class="sticky top-24 z-40 mb-12">
+                <div class="relative max-w-3xl mx-auto group">
+                    <div class="absolute -inset-1 bg-gradient-to-r from-medreseGold to-medreseGreen rounded-2xl blur opacity-25 group-hover:opacity-75 transition duration-1000 group-hover:duration-200"></div>
+                    <div class="relative bg-medreseDark border border-medreseGold/30 rounded-2xl flex items-center p-2 shadow-2xl">
+                        <i class="fas fa-search text-medreseGold text-xl ml-4"></i>
+                        <input type="text" id="searchInput" placeholder="Kitap adı, yazar veya konu ara (örn: Fıkıh, İhya)..." 
+                            class="w-full bg-transparent text-white text-lg p-4 focus:outline-none font-amiri" autocomplete="off">
+                        <div id="countBadge" class="bg-medreseGreen text-medreseGold px-4 py-1 rounded-full text-sm font-bold border border-medreseGold/20 hidden md:block">
+                            0 Kitap
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Kategoriler -->
+            <div class="flex flex-wrap justify-center gap-4 mb-12" id="categoryFilters">
+                <button class="filter-btn active px-6 py-2 rounded-full border border-medreseGold/50 text-medreseGold bg-medreseGold/10 hover:bg-medreseGold hover:text-black transition-all" data-filter="all">Tümü</button>
+                <button class="filter-btn px-6 py-2 rounded-full border border-medreseGold/50 text-gray-400 hover:border-medreseGold hover:text-medreseGold transition-all" data-filter="Fıkhı Şafii">Şafii Fıkhı</button>
+                <button class="filter-btn px-6 py-2 rounded-full border border-medreseGold/50 text-gray-400 hover:border-medreseGold hover:text-medreseGold transition-all" data-filter="Tasavvuf">Tasavvuf</button>
+                <button class="filter-btn px-6 py-2 rounded-full border border-medreseGold/50 text-gray-400 hover:border-medreseGold hover:text-medreseGold transition-all" data-filter="Usul">Usul</button>
+            </div>
+
+            <!-- Kitap Izgarası -->
+            <div id="booksGrid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-8">
+                <!-- JS ile doldurulacak -->
+            </div>
+
+            <!-- Sonuç Bulunamadı -->
+            <div id="noResults" class="hidden text-center py-20">
+                <i class="fas fa-book-open text-6xl text-gray-700 mb-4"></i>
+                <p class="text-xl text-gray-500">Aradığınız kriterlere uygun kitap bulunamadı.</p>
+            </div>
+        </div>
+    </section>
+
+    <footer class="bg-medreseGreen/30 border-t border-medreseGold/20 py-8 text-center mt-20">
+        <p class="text-medreseGold font-amiri text-lg">Ashab-ı Suffe Medreseleri &copy; 2025</p>
+        <p class="text-gray-500 text-sm mt-2">Ankara Şubesi Kütüphane Envanter Sistemi</p>
+    </footer>
+
+    <script>
+        // --- BAŞLANGIÇ ÖRNEK VERİLERİ (Dosya yüklendiğinde bunlar silinebilir veya üstüne eklenebilir) ---
+        const initialBooks = [
+             { id: 1, title: "Muğni'l Muhtaç (مغني المحتاج)", category: "Fıkhı Şafii", volumes: "4 Cilt", publisher: "DKI", icon: "fa-scale-balanced", location: "Konum Girilecek" },
+             { id: 2, title: "El-Umm (الأم)", category: "Fıkhı Şafii", volumes: "9 Cilt", publisher: "DKI", icon: "fa-gavel", location: "Konum Girilecek" },
+             { id: 3, title: "İhya-u Ulumid'din (إحياء علوم الدين)", category: "Tasavvuf", volumes: "5 Cilt", publisher: "DKI", icon: "fa-seedling", location: "Konum Girilecek" }
+        ];
+
+        let books = [];
+
+        // --- UI YÖNETİMİ ---
+        const grid = document.getElementById('booksGrid');
+        const searchInput = document.getElementById('searchInput');
+        const countBadge = document.getElementById('countBadge');
+        const noResults = document.getElementById('noResults');
+        const filterBtns = document.querySelectorAll('.filter-btn');
+        
+        // Admin Elemanları
+        const adminModal = document.getElementById('adminModal');
+        const loginForm = document.getElementById('loginForm');
+        const adminPanel = document.getElementById('adminPanel');
+        const loginError = document.getElementById('loginError');
+        const successMsg = document.getElementById('successMsg');
+        const logoutBtn = document.getElementById('logoutBtn');
+        const uploadStatus = document.getElementById('uploadStatus');
+
+        let currentFilter = 'all';
+
+        // --- BAŞLANGIÇ ---
+        window.addEventListener('load', () => {
+            loadBooks();
+            checkAdminSession();
+            
+            setTimeout(() => {
+                document.getElementById('loader').style.opacity = '0';
+                setTimeout(() => {
+                    document.getElementById('loader').style.display = 'none';
+                    renderBooks(books);
+                }, 800);
+            }, 1500);
+        });
+
+        function loadBooks() {
+            const storedBooks = JSON.parse(localStorage.getItem('medreseBooks'));
+            if (storedBooks && storedBooks.length > 0) {
+                books = storedBooks;
+            } else {
+                books = [...initialBooks];
+            }
+            updateTotalCount();
+        }
+
+        function saveToLocalStorage() {
+            localStorage.setItem('medreseBooks', JSON.stringify(books));
+            updateTotalCount();
+        }
+
+        function updateTotalCount() {
+             const totalEl = document.getElementById('totalBooksAdmin');
+             if(totalEl) totalEl.innerText = `Toplam: ${books.length} Kitap`;
+        }
+
+        // --- DOSYA YÜKLEME (CSV/EXCEL PARSER) ---
+        function handleFileUpload() {
+            const fileInput = document.getElementById('fileUpload');
+            const file = fileInput.files[0];
+
+            if (!file) {
+                alert("Lütfen önce bir dosya seçin.");
+                return;
+            }
+
+            uploadStatus.classList.remove('hidden');
+            
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                const data = e.target.result;
+                const workbook = XLSX.read(data, { type: 'binary' });
+                const firstSheetName = workbook.SheetNames[0];
+                const worksheet = workbook.Sheets[firstSheetName];
+                
+                // Veriyi JSON'a çevir (başlıksız ham veri olarak alıp satır satır işleyeceğiz)
+                // header: 1 -> Bize Array of Arrays verir (Satır listesi)
+                const jsonData = XLSX.utils.sheet_to_json(worksheet, { header: 1 });
+
+                // İlk satır genellikle başlıktır, veriye göre kontrol et
+                // Dosya yapısına göre: Sütun 0: İsim, Sütun 3: Konu, Sütun 6: Cilt, Sütun 8: Yayıncı
+                
+                let newBooks = [];
+                
+                // 1. satırdan başla (0 başlık olabilir)
+                for(let i = 1; i < jsonData.length; i++) {
+                    const row = jsonData[i];
+                    if(!row || row.length === 0) continue;
+
+                    const title = row[0]; // A Sütunu
+                    if(!title) continue; // Kitap ismi yoksa geç
+
+                    const category = row[3] ? row[3].trim() : "Diğer"; // D Sütunu
+                    const volumes = row[6] ? row[6] + " Cilt" : "1 Cilt"; // G Sütunu
+                    const publisher = row[8] ? row[8] : "Bilinmiyor"; // I Sütunu
+
+                    // İkon belirle
+                    let icon = 'fa-book';
+                    if(category.includes('الفقه') || category.includes('Şafii') || category.includes('Fıkıh')) icon = 'fa-scale-balanced';
+                    else if(category.includes('التصوف') || category.includes('Tasavvuf')) icon = 'fa-heart';
+                    else if(category.includes('أصول') || category.includes('Usul')) icon = 'fa-sitemap';
+                    else if(category.includes('Hadis')) icon = 'fa-quote-right';
+                    
+                    newBooks.push({
+                        id: Date.now() + i, // Benzersiz ID üretimi
+                        title: title,
+                        category: category,
+                        volumes: volumes,
+                        publisher: publisher,
+                        icon: icon,
+                        location: "Konum Girilecek"
+                    });
+                }
+
+                if(newBooks.length > 0) {
+                    // Mevcut kitapların üstüne ekle
+                    books = [...newBooks, ...books];
+                    saveToLocalStorage();
+                    renderBooks(books);
+                    alert(`${newBooks.length} adet kitap başarıyla yüklendi!`);
+                    uploadStatus.classList.add('hidden');
+                    // Inputu temizle
+                    fileInput.value = "";
+                } else {
+                    alert("Dosyada uygun formatta veri bulunamadı.");
+                    uploadStatus.classList.add('hidden');
+                }
+            };
+            reader.readAsBinaryString(file);
+        }
+
+        function clearAllBooks() {
+            if(confirm("DİKKAT: Tüm kütüphane listesi silinecek! Emin misiniz?")) {
+                books = [];
+                saveToLocalStorage();
+                renderBooks(books);
+                alert("Liste temizlendi.");
+            }
+        }
+
+        // --- ADMIN İŞLEMLERİ ---
+        
+        function toggleAdminModal() {
+            adminModal.classList.toggle('hidden');
+            if(!adminModal.classList.contains('hidden')) {
+                if(isAdmin()) {
+                    loginForm.classList.add('hidden');
+                    adminPanel.classList.remove('hidden');
+                } else {
+                    loginForm.classList.remove('hidden');
+                    adminPanel.classList.add('hidden');
+                }
+            }
+        }
+
+        function checkLogin() {
+            const u = document.getElementById('username').value;
+            const p = document.getElementById('password').value;
+
+            if(u === 'admin' && p === '1453') {
+                loginError.classList.add('hidden');
+                sessionStorage.setItem('isAdmin', 'true');
+                updateAdminUI(true);
+                // Panel geçişi
+                loginForm.classList.add('hidden');
+                adminPanel.classList.remove('hidden');
+            } else {
+                loginError.classList.remove('hidden');
+            }
+        }
+
+        function adminLogout() {
+            sessionStorage.removeItem('isAdmin');
+            updateAdminUI(false);
+            alert('Yönetici çıkışı yapıldı.');
+            toggleAdminModal(); // Modalı kapat
+        }
+
+        function isAdmin() {
+            return sessionStorage.getItem('isAdmin') === 'true';
+        }
+
+        function checkAdminSession() {
+            if(isAdmin()) {
+                updateAdminUI(true);
+            }
+        }
+
+        function updateAdminUI(isLoggedIn) {
+            if(isLoggedIn) {
+                logoutBtn.classList.remove('hidden');
+                renderBooks(books); 
+            } else {
+                logoutBtn.classList.add('hidden');
+                renderBooks(books); 
+            }
+        }
+
+        function addNewBook() {
+            const title = document.getElementById('newTitle').value;
+            const category = document.getElementById('newCategory').value;
+            const volumes = document.getElementById('newVolumes').value;
+            const publisher = document.getElementById('newPublisher').value;
+            const location = document.getElementById('newLocation').value;
+
+            if(!title) {
+                alert('Lütfen Kitap İsmi giriniz.');
+                return;
+            }
+
+            let icon = 'fa-book';
+            if(category.includes('Fıkıh')) icon = 'fa-scale-balanced';
+            if(category.includes('Tasavvuf')) icon = 'fa-heart';
+            if(category.includes('Hadis')) icon = 'fa-quote-right';
+            if(category.includes('Usul')) icon = 'fa-sitemap';
+
+            const newBook = { 
+                id: Date.now(),
+                title, 
+                category, 
+                volumes: volumes || "1 Cilt", 
+                publisher: publisher || "Bilinmiyor", 
+                icon,
+                location: location || "Konum Girilmedi"
+            };
+
+            books.unshift(newBook);
+            saveToLocalStorage();
+            renderBooks(books);
+            
+            document.getElementById('newTitle').value = '';
+            document.getElementById('newVolumes').value = '';
+            document.getElementById('newPublisher').value = '';
+            document.getElementById('newLocation').value = '';
+            
+            successMsg.classList.remove('hidden');
+            setTimeout(() => {
+                successMsg.classList.add('hidden');
+            }, 3000);
+        }
+
+        function deleteBook(id) {
+            if(confirm('Bu kitabı kütüphaneden silmek istediğinize emin misiniz?')) {
+                books = books.filter(book => book.id !== id);
+                saveToLocalStorage();
+                filterBooks();
+            }
+        }
+
+        // --- RENDER VE ARAMA ---
+
+        function renderBooks(data) {
+            grid.innerHTML = '';
+            const adminLoggedIn = isAdmin();
+            
+            if (!data || data.length === 0) {
+                noResults.classList.remove('hidden');
+                countBadge.innerText = "0 Kitap";
+                return;
+            } else {
+                noResults.classList.add('hidden');
+            }
+
+            countBadge.innerText = `${data.length} Kitap`;
+
+            // Performans için ilk 50 tanesini göster, gerisini scroll ile yükle (basit versiyon: hepsini bas)
+            // 263 kitap modern tarayıcıyı yormaz.
+            data.forEach((book, index) => {
+                const card = document.createElement('div');
+                card.className = 'book-card opacity-0'; 
+                card.style.animation = `slideUp 0.5s ease forwards ${Math.min(index * 0.05, 2)}s`; // Animasyon gecikmesini sınırla
+
+                const deleteBtnHTML = adminLoggedIn ? 
+                    `<button onclick="event.stopPropagation(); deleteBook(${book.id})" class="delete-btn absolute top-2 left-2 z-50 bg-deleteRed text-white w-8 h-8 rounded-full flex items-center justify-center shadow-lg hover:bg-red-600" title="Kitabı Sil">
+                        <i class="fas fa-trash-alt"></i>
+                    </button>` : '';
+
+                card.innerHTML = `
+                    <div class="book-inner h-full rounded-xl p-6 relative overflow-hidden group cursor-pointer transition-all duration-300">
+                        ${deleteBtnHTML}
+                        <div class="absolute top-0 right-0 bg-medreseGold/20 text-medreseGold text-xs font-bold px-3 py-1 rounded-bl-lg border-l border-b border-medreseGold/20">
+                            ${book.volumes}
+                        </div>
+                        
+                        <div class="flex flex-col items-center text-center z-10 relative">
+                            <div class="w-16 h-16 rounded-full bg-medreseGreen border border-medreseGold/30 flex items-center justify-center mb-4 shadow-[0_0_15px_rgba(212,175,55,0.1)] group-hover:shadow-[0_0_25px_rgba(212,175,55,0.4)] transition-all duration-300 group-hover:scale-110">
+                                <i class="fas ${book.icon} text-2xl text-medreseGold"></i>
+                            </div>
+                            
+                            <h3 class="text-xl font-amiri font-bold text-white mb-1 group-hover:text-medreseGold transition-colors leading-tight" dir="auto">${book.title}</h3>
+                            <span class="text-xs text-gray-400 uppercase tracking-wider border-b border-gray-700 pb-1 mb-3">${book.category}</span>
+                            
+                            <div class="text-sm text-gray-500 mt-auto w-full flex flex-col gap-2 px-2">
+                                <div class="flex justify-between items-center border-b border-gray-800 pb-1">
+                                    <span class="text-xs text-gray-600">Yayıncı:</span>
+                                    <span class="text-gray-400 truncate max-w-[100px]">${book.publisher}</span>
+                                </div>
+                                <div class="flex justify-between items-center bg-medreseGold/5 p-2 rounded">
+                                    <span class="text-xs text-medreseGold"><i class="fas fa-map-marker-alt"></i> Konum:</span>
+                                    <span class="text-xs text-white font-bold truncate max-w-[100px]">${book.location || 'Girilmedi'}</span>
+                                </div>
+                            </div>
+                        </div>
+                        
+                        <div class="absolute -bottom-10 -right-10 text-9xl text-white opacity-[0.02] rotate-12 pointer-events-none">
+                            <i class="fas ${book.icon}"></i>
+                        </div>
+                    </div>
+                `;
+
+                // 3D Tilt
+                const inner = card.querySelector('.book-inner');
+                card.addEventListener('mousemove', (e) => {
+                    const rect = card.getBoundingClientRect();
+                    const x = e.clientX - rect.left;
+                    const y = e.clientY - rect.top;
+                    const centerX = rect.width / 2;
+                    const centerY = rect.height / 2;
+                    const rotateX = ((y - centerY) / centerY) * -10; 
+                    const rotateY = ((x - centerX) / centerX) * 10;
+                    inner.style.transform = `perspective(1000px) rotateX(${rotateX}deg) rotateY(${rotateY}deg) scale(1.02)`;
+                });
+
+                card.addEventListener('mouseleave', () => {
+                    inner.style.transform = `perspective(1000px) rotateX(0) rotateY(0) scale(1)`;
+                });
+
+                grid.appendChild(card);
+            });
+        }
+
+        function filterBooks() {
+            const query = searchInput.value.toLowerCase();
+            const filtered = books.filter(book => {
+                // Kategori filtreleme (Arapça veya Türkçe uyumu için genişletilebilir)
+                const categoryMatch = currentFilter === 'all' || 
+                                      (currentFilter === 'Tasavvuf' && (book.category.includes('Tasavvuf') || book.category.includes('التصوف'))) ||
+                                      (currentFilter === 'Fıkhı Şafii' && (book.category.includes('Fıkhı Şafii') || book.category.includes('الفقه الشافعي'))) ||
+                                      (currentFilter === 'Usul' && (book.category.includes('Usul') || book.category.includes('أصول')));
+
+                const textMatch = (book.title && book.title.toLowerCase().includes(query)) || 
+                                  (book.category && book.category.toLowerCase().includes(query)) ||
+                                  (book.publisher && book.publisher.toLowerCase().includes(query)) ||
+                                  (book.location && book.location.toLowerCase().includes(query));
+
+                return categoryMatch && textMatch;
+            });
+            renderBooks(filtered);
+        }
+
+        searchInput.addEventListener('input', filterBooks);
+
+        filterBtns.forEach(btn => {
+            btn.addEventListener('click', () => {
+                filterBtns.forEach(b => {
+                    b.classList.remove('active', 'bg-medreseGold/10', 'text-medreseGold');
+                    b.classList.add('text-gray-400');
+                });
+                btn.classList.add('active', 'bg-medreseGold/10', 'text-medreseGold');
+                btn.classList.remove('text-gray-400');
+                currentFilter = btn.dataset.filter;
+                filterBooks();
+            });
+        });
+
+        const styleSheet = document.createElement("style");
+        styleSheet.innerText = `
+            @keyframes slideUp {
+                from { opacity: 0; transform: translateY(20px); }
+                to { opacity: 1; transform: translateY(0); }
+            }
+        `;
+        document.head.appendChild(styleSheet);
+
+        // --- CANVAS ANİMASYONU ---
+        const canvas = document.getElementById('canvas-bg');
+        const ctx = canvas.getContext('2d');
+        let particles = [];
+        
+        function resizeCanvas() {
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+        }
+        window.addEventListener('resize', resizeCanvas);
+        resizeCanvas();
+
+        class Particle {
+            constructor() {
+                this.x = Math.random() * canvas.width;
+                this.y = Math.random() * canvas.height;
+                this.vx = (Math.random() - 0.5) * 0.5;
+                this.vy = (Math.random() - 0.5) * 0.5;
+                this.size = Math.random() * 2;
+                this.color = '#d4af37'; 
+            }
+            update() {
+                this.x += this.vx;
+                this.y += this.vy;
+                if (this.x < 0 || this.x > canvas.width) this.vx *= -1;
+                if (this.y < 0 || this.y > canvas.height) this.vy *= -1;
+            }
+            draw() {
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.size, 0, Math.PI * 2);
+                ctx.fillStyle = this.color;
+                ctx.fill();
+            }
+        }
+
+        function initParticles() {
+            particles = [];
+            const count = (canvas.width * canvas.height) / 15000; 
+            for (let i = 0; i < count; i++) {
+                particles.push(new Particle());
+            }
+        }
+
+        function animateParticles() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            for (let i = 0; i < particles.length; i++) {
+                particles[i].update();
+                particles[i].draw();
+                for (let j = i; j < particles.length; j++) {
+                    const dx = particles[i].x - particles[j].x;
+                    const dy = particles[i].y - particles[j].y;
+                    const distance = Math.sqrt(dx * dx + dy * dy);
+                    if (distance < 100) {
+                        ctx.beginPath();
+                        ctx.strokeStyle = `rgba(212, 175, 55, ${1 - distance / 100})`;
+                        ctx.lineWidth = 0.5;
+                        ctx.moveTo(particles[i].x, particles[i].y);
+                        ctx.lineTo(particles[j].x, particles[j].y);
+                        ctx.stroke();
+                    }
+                }
+            }
+            requestAnimationFrame(animateParticles);
+        }
+
+        initParticles();
+        animateParticles();
+
+    </script>
+</body>
+</html>
